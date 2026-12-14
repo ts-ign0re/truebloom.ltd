@@ -11,9 +11,18 @@
   let frame = 0;
   let pointerX = 0;
   let pointerY = 0;
+  let aimX = 0;
+  let aimY = 0;
+  let tiltActive = false;
   let active = -1;
   const warmed = new Set();
+  const camera = [
+    { pan: -.016, lift: -.010, pointer: .007, zoom: .065 },
+    { pan: .025, lift: .018, pointer: -.018, zoom: .20 },
+    { pan: .16, lift: .115, pointer: -.053, zoom: .55 },
+  ];
 
+  document.querySelector(".story").style.setProperty("--story-length", last * 116 + "vh");
   document.documentElement.classList.add("enhanced");
   const distance = () => document.documentElement.scrollHeight - innerHeight;
   const jump = index => scrollTo(0, distance() * index / last);
@@ -34,9 +43,15 @@
     const phase = progress - from;
     const blend = clamp((phase - .52) / .48);
     const still = reduceMotion();
-    const slide = still ? Number(blend >= .5) : blend * blend * (3 - 2 * blend);
+    const pixels = Math.max(1, Math.round(innerHeight * devicePixelRatio));
+    const eased = blend * blend * (3 - 2 * blend);
+    const slide = still ? Number(blend >= .5) : Math.round(eased * pixels) / pixels;
     const current = Math.min(last, from + Number(slide >= .5));
-    const pointer = !still && fine.matches;
+    const pointer = !still && (fine.matches || tiltActive);
+    pointerX = pointer ? aimX + (pointerX - aimX) * .78 : 0;
+    pointerY = pointer ? aimY + (pointerY - aimY) * .78 : 0;
+    const width = innerWidth;
+    const height = innerHeight;
 
     for (const [index, scene] of scenes.entries()) {
       const shown = (index === from && slide < 1) || (index === from + 1 && slide > 0);
@@ -46,24 +61,33 @@
         scene.style.transform = "";
         continue;
       }
-      const offset = index === from ? -slide : 1 - slide;
-      scene.style.transform = 'translateY(' + offset * 100 + '%)';
+      const offset = index === from ? -slide * .62 : 1 - slide;
+      scene.style.transform = "translateY(" + offset * 100 + "%)";
       const travel = still ? 0 : progress - index;
-      scene.style.setProperty("--drift", -travel * 14 + "px");
+      scene.style.setProperty("--drift", -travel * Math.min(height * .085, 80) + "px");
+
+      // Pan the distance left while the near edge sweeps past the lens.
+      const hangsAbove = ["worka", "world-radio"].includes(scene.id);
       for (const [depth, plane] of layers[index].entries()) {
-        const speed = [2, -6, -13][depth];
-        const pan = pointer ? pointerX * speed : 0;
-        const tilt = pointer ? pointerY * speed * .55 : 0;
-        plane.style.setProperty("--x", pan + "px");
-        plane.style.setProperty("--y", tilt - travel * (3 + 5 * depth) + "px");
-        plane.style.setProperty("--zoom", 1 + Math.abs(travel) * (.02 + depth * .035));
+        const lens = camera[depth];
+        const lift = hangsAbove && depth === 2 ? -lens.lift : lens.lift;
+        let x = width * (travel * lens.pan + pointerX * lens.pointer);
+        let y = height * (travel * lift + pointerY * lens.pointer);
+        if (depth === 2) {
+          x = Math.max(-width * .02, x);
+          y = hangsAbove ? Math.min(height * .02, y) : Math.max(-height * .02, y);
+        }
+        plane.style.setProperty("--x", x + "px");
+        plane.style.setProperty("--y", y + "px");
+        plane.style.setProperty("--zoom", 1 + Math.max(0, travel) * lens.zoom);
       }
     }
+    if (pointer && Math.abs(aimX - pointerX) + Math.abs(aimY - pointerY) > .001) schedule();
     header.hidden = scrollY < 12;
     // The top edge crosses into the next photo only at the end of the slide.
     const topScene = slide > .97 ? Math.min(last, from + 1) : from;
-    const upperShadow = ["world-radio", "studio"].includes(scenes[topScene].id) && innerWidth > innerHeight;
-    header.classList.toggle("dark-brand", scenes[topScene].id === "rakoon" || upperShadow);
+    const upperShadow = ["worka", "world-radio", "studio"].includes(scenes[topScene].id) && innerWidth > innerHeight;
+    header.classList.toggle("dark-brand", ["rakoon", "o2"].includes(scenes[topScene].id) || upperShadow);
     if (active !== current) {
       const previous = scenes[active];
       if (previous?.contains(document.activeElement)) {
@@ -84,14 +108,21 @@
   addEventListener("resize", schedule);
   reduced.addEventListener("change", schedule);
   fine.addEventListener("change", schedule);
+  addEventListener("studio-tilt", ({ detail }) => {
+    tiltActive = detail.active;
+    aimX = detail.x;
+    aimY = detail.y;
+    schedule();
+  });
   addEventListener("pointermove", event => {
-    if (reduceMotion() || !fine.matches || event.pointerType === "touch") return;
-    pointerX = event.clientX / innerWidth * 2 - 1;
-    pointerY = event.clientY / innerHeight * 2 - 1;
+    if (reduceMotion() || tiltActive || !fine.matches || event.pointerType === "touch") return;
+    aimX = event.clientX / innerWidth * 2 - 1;
+    aimY = event.clientY / innerHeight * 2 - 1;
     schedule();
   }, { passive: true });
   document.addEventListener("pointerleave", () => {
-    pointerX = pointerY = 0;
+    if (tiltActive) return;
+    aimX = aimY = 0;
     schedule();
   });
 

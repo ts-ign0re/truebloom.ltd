@@ -1,0 +1,5 @@
+/* Compile from the repository root with Tailwind CSS 3.4.17:
+   tailwindcss -i assets/projects/layout.css --content '{work-remotely,o2,loopix,world-radio,mise,rakoon,outs,unibook,tracker,rental-inspection,profit-pulse,legal-practice,yoga,services}/index.html' -o assets/projects/layout.min.css --minify
+*/
+@tailwind base;
+@tailwind utilities;
